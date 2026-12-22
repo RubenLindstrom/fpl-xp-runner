@@ -1,0 +1,77 @@
+# Runs the private forecast code. This repository contains no model code or data, and job logs are public.
+# The hourly schedule is best effort. Near a deadline one job keeps checking and hands over to a new job.
+name: update
+on:
+  schedule:
+    - cron: "7 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write   # heartbeat keeps the schedule enabled
+  actions: write    # hand over to a new job
+concurrency:
+  group: update
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.PRIVATE_REPO }}
+          ssh-key: ${{ secrets.PRIVATE_DEPLOY_KEY }}
+          fetch-depth: 100
+          path: app
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Cache of public source downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/data/raw/vaastav
+            app/data/raw/football_data
+            app/data/raw/elo_insights
+          key: raw-v1-${{ hashFiles('app/configs/data.yaml') }}
+      - name: Cache of public match data
+        uses: actions/cache@v4
+        with:
+          path: app/data/raw/espn
+          key: espn-v1-${{ github.run_id }}
+          restore-keys: espn-v1-
+      - name: Install
+        working-directory: app
+        run: pip install -q -e ".[sheets]" > /dev/null
+      - name: Update
+        id: run
+        working-directory: app
+        env:
+          THE_ODDS_API_KEY: ${{ secrets.THE_ODDS_API_KEY }}
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+        run: |
+          mkdir -p ~/.config/gspread
+          printf '%s' "$GCP_SA_KEY" > ~/.config/gspread/service_account.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          set +e
+          python scripts/cloud_update.py
+          rc=$?
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          [ "$rc" = 3 ] && exit 0
+          exit "$rc"
+      - name: Hand over to a new job
+        if: steps.run.outputs.rc == '3'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run update.yml -R "$GITHUB_REPOSITORY"
+      - name: Weekly heartbeat
+        if: always()
+        run: |
+          w=$(date -u +%G-W%V)
+          if [ "$(cat heartbeat.txt 2>/dev/null)" != "$w" ]; then
+            echo "$w" > heartbeat.txt
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add heartbeat.txt && git commit -q -m "Heartbeat $w" && git push -q || true
+          fi
