@@ -2,9 +2,8 @@
 # Stop it: Actions > Post on X > Disable workflow. "Run workflow" by hand posts nothing unless live is ticked. The logs are public.
 name: Post on X
 on:
-  # The schedule is off until the owner starts it: take away the # on the next two lines.
-  # schedule:
-  #   - cron: "3,18,33,48 * * * *"
+  schedule:                      # started by the owner on 27 December 2026
+    - cron: "3,18,33,48 * * * *"
   workflow_dispatch:
     inputs:
       live:
