@@ -1,0 +1,50 @@
+# Belongs in the public repository fpl-xp-runner as .github/workflows/elevens.yml. Reads FPLMeerkat's predicted elevens with Apple's text reader, on a Mac at GitHub.
+# Started by scripts/cloud_update.py in the last hours before a deadline. The result goes to the private repository. The logs are public: only counts are printed.
+name: elevens
+on:
+  workflow_dispatch:
+    inputs:
+      gw:
+        description: Try a gameweek that is over. The result goes to the private branch elevens-trial
+        type: string
+        default: ""
+      ref:
+        description: Branch of the private repository
+        type: string
+        default: main
+permissions: {}
+concurrency:
+  group: elevens
+  cancel-in-progress: false
+jobs:
+  read:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.PRIVATE_REPO }}
+          ssh-key: ${{ secrets.PRIVATE_DEPLOY_KEY }}
+          ref: ${{ inputs.ref }}
+          sparse-checkout: |
+            scripts
+            configs
+            src
+            data/static/cloud
+          path: app
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Read
+        working-directory: app
+        env:
+          GW: ${{ inputs.gw }}
+          X_BEARER: ${{ secrets.X_BEARER }}
+        run: |
+          pip install -q numpy pillow PyYAML requests > /dev/null
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -z "$GW" ]; then exec python scripts/cloud_elevens.py; fi
+          python scripts/cloud_elevens.py --gw "$GW" --out "$PWD/data/static/cloud/trial_gw$GW.json"
+          git checkout -q --orphan elevens-trial && git rm -rqf --cached . && git add -f "data/static/cloud/trial_gw$GW.json"
+          git commit -qm "Trial" && git push -qf origin elevens-trial
