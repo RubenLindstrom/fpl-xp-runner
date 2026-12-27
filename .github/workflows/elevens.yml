@@ -12,13 +12,17 @@ on:
         description: Branch of the private repository
         type: string
         default: main
+      mac:
+        description: Kind of machine
+        type: string
+        default: macos-15
 permissions: {}
 concurrency:
-  group: elevens
+  group: elevens-${{ inputs.gw }}-${{ inputs.mac }}
   cancel-in-progress: false
 jobs:
   read:
-    runs-on: macos-15
+    runs-on: ${{ inputs.mac }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -47,4 +51,4 @@ jobs:
           if [ -z "$GW" ]; then exec python scripts/cloud_elevens.py; fi
           python scripts/cloud_elevens.py --gw "$GW" --out "$PWD/data/static/cloud/trial_gw$GW.json"
           git checkout -q --orphan elevens-trial && git rm -rqf --cached . && git add -f "data/static/cloud/trial_gw$GW.json"
-          git commit -qm "Trial" && git push -qf origin elevens-trial
+          git commit -qm "Trial" && git push -qf origin elevens-trial:elevens-trial-${{ inputs.mac }}
