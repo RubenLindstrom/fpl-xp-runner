@@ -1,0 +1,80 @@
+# Belongs in the public repository fpl-xp-runner as .github/workflows/x-posts.yml. Posts Rankwise's images on X, see deploy/README.md.
+# Stop it: Actions > Post on X > Disable workflow. "Run workflow" by hand posts nothing unless live is ticked. The logs are public.
+name: Post on X
+on:
+  # The schedule is off until the owner starts it: take away the # on the next two lines.
+  # schedule:
+  #   - cron: "3,18,33,48 * * * *"
+  workflow_dispatch:
+    inputs:
+      live:
+        description: Post for real if it is time
+        type: boolean
+        default: false
+      try:
+        description: Make every image and try the login, post nothing
+        type: boolean
+        default: false
+permissions: {}
+concurrency:
+  group: x-posts
+  cancel-in-progress: false
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    env:
+      STATE: ${{ github.workspace }}/state
+      FORECASTS: ${{ github.workspace }}/forecasts
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: RubenLindstrom/rankwise-fpl
+          ssh-key: ${{ secrets.RANKWISE_SITE_READER }}
+          persist-credentials: false
+          path: site
+      - uses: actions/checkout@v4
+        with:
+          repository: RubenLindstrom/rankwise-forecasts
+          ssh-key: ${{ secrets.RANKWISE_FEED_WRITER }}
+          ref: x-posts
+          path: state
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - id: due
+        run: |
+          pip install -q PyYAML==6.0.4
+          posts=$(python site/deploy/x_post.py --due)
+          echo "due: $posts"
+          echo "posts=$posts" >> "$GITHUB_OUTPUT"
+      - if: steps.due.outputs.posts != '' || inputs.try
+        uses: actions/checkout@v4
+        with:
+          repository: RubenLindstrom/rankwise-forecasts
+          ssh-key: ${{ secrets.RANKWISE_FEED_WRITER }}
+          persist-credentials: false
+          fetch-depth: 120
+          path: forecasts
+      - if: steps.due.outputs.posts != '' || inputs.try
+        run: |
+          pip install -q -r site/requirements.txt
+          git -C state config user.name "github-actions[bot]"
+          git -C state config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ "$TRY" = true ]; then
+            python site/deploy/x_post.py --preview preview
+            python site/deploy/x_post.py --login
+            exit
+          fi
+          python site/deploy/x_post.py ${{ (github.event_name == 'schedule' || inputs.live) && '--live' || '' }}
+        env:
+          TRY: ${{ inputs.try }}
+          X_CLIENT_ID: ${{ secrets.X_CLIENT_ID }}
+          X_CLIENT_SECRET: ${{ secrets.X_CLIENT_SECRET }}
+          X_REFRESH_TOKEN: ${{ secrets.X_REFRESH_TOKEN }}
+      - if: inputs.try
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview
+          path: preview
+          retention-days: 1
