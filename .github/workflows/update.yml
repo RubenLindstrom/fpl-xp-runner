@@ -23,6 +23,14 @@ jobs:
           ssh-key: ${{ secrets.PRIVATE_DEPLOY_KEY }}
           fetch-depth: 100
           path: app
+      - name: The published site, for the Track record
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          repository: RubenLindstrom/rankwise-fpl
+          ssh-key: ${{ secrets.RANKWISE_SITE_READER }}
+          persist-credentials: false
+          path: site
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -62,6 +70,15 @@ jobs:
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
           [ "$rc" = 3 ] && exit 0
           exit "$rc"
+      # Counts a gameweek once, when FPL has checked its points. Takes minutes only then
+      - name: Track record of a finished gameweek
+        if: ${{ !cancelled() && steps.run.outputs.rc != '3' }}
+        continue-on-error: true      # never in the way of a forecast
+        timeout-minutes: 60
+        working-directory: app
+        env:
+          RANKWISE_FEED_WRITER: ${{ secrets.RANKWISE_FEED_WRITER }}
+        run: python scripts/cloud_track.py ../site
       - name: Hand over to a new job
         if: steps.run.outputs.rc == '3'
         env:
