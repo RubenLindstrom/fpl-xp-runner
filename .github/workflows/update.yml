@@ -49,6 +49,7 @@ jobs:
         env:
           THE_ODDS_API_KEY: ${{ secrets.THE_ODDS_API_KEY }}
           GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+          RANKWISE_FEED_WRITER: ${{ secrets.RANKWISE_FEED_WRITER }}
         run: |
           mkdir -p ~/.config/gspread
           printf '%s' "$GCP_SA_KEY" > ~/.config/gspread/service_account.json
