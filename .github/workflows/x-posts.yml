@@ -57,15 +57,15 @@ jobs:
         run: |
           pip install -q PyYAML==6.0.4
           posts=$(python site/deploy/x_post.py --due)
-          if [ "$AUTO" = true ] && [ -z "$posts" ]; then
+          stop=$(( $(date +%s) + 18000 ))
+          while [ "$AUTO" = true ] && [ -z "$posts" ] && [ "$(date +%s)" -lt "$stop" ]; do
             wait=$(python site/deploy/x_post.py --next)
-            echo "next post in ${wait:-?} seconds"
-            if [ -n "$wait" ] && [ "$wait" -le 86400 ]; then
-              sleep $(( wait < 18000 ? wait : 18000 ))
-              git -C state pull -q
-              posts=$(python site/deploy/x_post.py --due)
-            fi
-          fi
+            echo "next post before a deadline in ${wait:-?} seconds"
+            if [ -z "$wait" ] || [ "$wait" -gt 86400 ]; then break; fi
+            sleep $(( wait < 900 ? wait : 900 ))      # look every 15 minutes: the posts after a gameweek have no fixed time
+            git -C state pull -q || true
+            posts=$(python site/deploy/x_post.py --due)
+          done
           echo "due: $posts"
           echo "posts=$posts" >> "$GITHUB_OUTPUT"
       - if: steps.due.outputs.posts != '' || inputs.try || inputs.only || inputs.remove
