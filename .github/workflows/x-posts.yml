@@ -53,6 +53,7 @@ jobs:
       # GitHub starts scheduled jobs hours late or not at all. So the first job within a day of a post waits for it, and then hands over to the next job
       - id: due
         env:
+          GH_TOKEN: ${{ github.token }}
           AUTO: ${{ (github.event_name == 'schedule' || inputs.live) && !inputs.only && !inputs.remove && !inputs.try }}
         run: |
           pip install -q PyYAML==6.0.4
@@ -62,6 +63,9 @@ jobs:
             wait=$(python site/deploy/x_post.py --next)
             echo "next post before a deadline in ${wait:-?} seconds"
             if [ -z "$wait" ] || [ "$wait" -gt 86400 ]; then break; fi
+            if [ -z "$asked" ] && [ "$wait" -le 1800 ]; then      # a forecast takes about 10 minutes: ask for one just before the post
+              gh workflow run update.yml -R "$GITHUB_REPOSITORY" && asked=yes || true
+            fi
             sleep $(( wait < 900 ? wait : 900 ))      # look every 15 minutes: the posts after a gameweek have no fixed time
             git -C state pull -q || true
             posts=$(python site/deploy/x_post.py --due)
@@ -76,7 +80,8 @@ jobs:
           persist-credentials: false
           fetch-depth: 120
           path: forecasts
-      - if: steps.due.outputs.posts != '' || inputs.try || inputs.only || inputs.remove
+      - id: post
+        if: steps.due.outputs.posts != '' || inputs.try || inputs.only || inputs.remove
         run: |
           pip install -q -r site/requirements.txt
           git -C state config user.name "github-actions[bot]"
@@ -104,10 +109,12 @@ jobs:
         if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.live) && !inputs.only && !inputs.remove && !inputs.try }}
         env:
           GH_TOKEN: ${{ github.token }}
+          OLD: ${{ steps.post.outputs.old }}
         run: |
+          if [ "$OLD" = true ]; then gh workflow run update.yml -R "$GITHUB_REPOSITORY" || true; fi
           [ -d state/.git ] && git -C state pull -q || true
           wait=$(python site/deploy/x_post.py --next)
-          if [ -n "$wait" ] && [ "$wait" -le 86400 ]; then
+          if [ "$OLD" = true ] || { [ -n "$wait" ] && [ "$wait" -le 86400 ]; }; then
             sleep 300      # a post that failed is tried again, but not at once
             gh workflow run x-posts.yml -R "$GITHUB_REPOSITORY" -f live=true
           fi
