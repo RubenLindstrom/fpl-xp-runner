@@ -22,14 +22,15 @@ on:
         description: First take this one away from X, for example odds (needs live)
         type: string
         default: ""
-permissions: {}
+permissions:
+  actions: write      # hand over to a new job
 concurrency:
-  group: x-posts
+  group: ${{ (inputs.only || inputs.remove || inputs.try) && 'x-posts-by-hand' || 'x-posts' }}
   cancel-in-progress: false
 jobs:
   post:
     runs-on: ubuntu-latest
-    timeout-minutes: 14
+    timeout-minutes: 350
     env:
       STATE: ${{ github.workspace }}/state
       FORECASTS: ${{ github.workspace }}/forecasts
@@ -49,10 +50,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # GitHub starts scheduled jobs hours late or not at all. So the first job within a day of a post waits for it, and then hands over to the next job
       - id: due
+        env:
+          AUTO: ${{ (github.event_name == 'schedule' || inputs.live) && !inputs.only && !inputs.remove && !inputs.try }}
         run: |
           pip install -q PyYAML==6.0.4
           posts=$(python site/deploy/x_post.py --due)
+          if [ "$AUTO" = true ] && [ -z "$posts" ]; then
+            wait=$(python site/deploy/x_post.py --next)
+            echo "next post in ${wait:-?} seconds"
+            if [ -n "$wait" ] && [ "$wait" -le 86400 ]; then
+              sleep $(( wait < 18000 ? wait : 18000 ))
+              git -C state pull -q
+              posts=$(python site/deploy/x_post.py --due)
+            fi
+          fi
           echo "due: $posts"
           echo "posts=$posts" >> "$GITHUB_OUTPUT"
       - if: steps.due.outputs.posts != '' || inputs.try || inputs.only || inputs.remove
@@ -87,3 +100,14 @@ jobs:
           name: preview
           path: preview
           retention-days: 1
+      - name: Hand over to a new job
+        if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.live) && !inputs.only && !inputs.remove && !inputs.try }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -d state/.git ] && git -C state pull -q || true
+          wait=$(python site/deploy/x_post.py --next)
+          if [ -n "$wait" ] && [ "$wait" -le 86400 ]; then
+            sleep 300      # a post that failed is tried again, but not at once
+            gh workflow run x-posts.yml -R "$GITHUB_REPOSITORY" -f live=true
+          fi
