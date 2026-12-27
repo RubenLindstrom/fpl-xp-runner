@@ -19,6 +19,10 @@ on:
         description: Post this one now, for example odds (needs live)
         type: string
         default: ""
+      remove:
+        description: First take this one away from X, for example odds (needs live)
+        type: string
+        default: ""
 permissions: {}
 concurrency:
   group: x-posts
@@ -52,7 +56,7 @@ jobs:
           posts=$(python site/deploy/x_post.py --due)
           echo "due: $posts"
           echo "posts=$posts" >> "$GITHUB_OUTPUT"
-      - if: steps.due.outputs.posts != '' || inputs.try || inputs.only
+      - if: steps.due.outputs.posts != '' || inputs.try || inputs.only || inputs.remove
         uses: actions/checkout@v4
         with:
           repository: RubenLindstrom/rankwise-forecasts
@@ -60,7 +64,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 120
           path: forecasts
-      - if: steps.due.outputs.posts != '' || inputs.try || inputs.only
+      - if: steps.due.outputs.posts != '' || inputs.try || inputs.only || inputs.remove
         run: |
           pip install -q -r site/requirements.txt
           git -C state config user.name "github-actions[bot]"
@@ -70,10 +74,11 @@ jobs:
             python site/deploy/x_post.py --login
             exit
           fi
-          python site/deploy/x_post.py ${{ (github.event_name == 'schedule' || inputs.live) && '--live' || '' }} ${ONLY:+--only "$ONLY"}
+          python site/deploy/x_post.py ${{ (github.event_name == 'schedule' || inputs.live) && '--live' || '' }} ${ONLY:+--only "$ONLY"} ${REMOVE:+--remove "$REMOVE"}
         env:
           TRY: ${{ inputs.try }}
           ONLY: ${{ inputs.only }}
+          REMOVE: ${{ inputs.remove }}
           X_CLIENT_ID: ${{ secrets.X_CLIENT_ID }}
           X_CLIENT_SECRET: ${{ secrets.X_CLIENT_SECRET }}
           X_REFRESH_TOKEN: ${{ secrets.X_REFRESH_TOKEN }}
