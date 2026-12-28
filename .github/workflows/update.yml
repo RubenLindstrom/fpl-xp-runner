@@ -48,6 +48,12 @@ jobs:
           path: app/data/raw/espn
           key: espn-v1-${{ github.run_id }}
           restore-keys: espn-v1-
+      - name: Cache of the line-ups by place
+        uses: actions/cache@v4
+        with:
+          path: app/data/interim/lineup_places
+          key: places-v1-${{ github.run_id }}
+          restore-keys: places-v1-
       - name: Install
         working-directory: app
         run: pip install -q -e ".[sheets]" > /dev/null
