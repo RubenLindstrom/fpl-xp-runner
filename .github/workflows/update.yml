@@ -62,6 +62,7 @@ jobs:
         working-directory: app
         env:
           THE_ODDS_API_KEY: ${{ secrets.THE_ODDS_API_KEY }}
+          BSD_API_KEY: ${{ secrets.BSD_API_KEY }}      # squads, cups and places (configs/bsd.yaml)
           GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
           RANKWISE_FEED_WRITER: ${{ secrets.RANKWISE_FEED_WRITER }}
           GH_TOKEN: ${{ github.token }}      # only to start elevens.yml
